@@ -25,21 +25,28 @@ def get_json(url, data=None):
         return json.loads(r.read().decode())
 
 
+def gece_yarisi():
+    # Bugün İstanbul saatiyle 00:00 (UTC+3)
+    t = time.time() + 3 * 3600
+    return int(t // 86400 * 86400 - 3 * 3600)
+
+
 def yahoo(sembol):
-    url = "https://query1.finance.yahoo.com/v8/finance/chart/" + urllib.parse.quote(sembol) + "?interval=5m&range=1d"
+    url = "https://query1.finance.yahoo.com/v8/finance/chart/" + urllib.parse.quote(sembol) + "?interval=5m&range=2d"
     res = get_json(url)["chart"]["result"][0]
-    meta = res["meta"]
-    fiyat = meta.get("regularMarketPrice")
-    kap = meta.get("chartPreviousClose") or meta.get("previousClose")
-    if fiyat is None:
-        fiyat = [c for c in res["indicators"]["quote"][0]["close"] if c is not None][-1]
-    return float(fiyat), (float(kap) if kap else None)
+    ts = res.get("timestamp") or []
+    seri = [(t, c) for t, c in zip(ts, res["indicators"]["quote"][0]["close"]) if c is not None]
+    fiyat = res["meta"].get("regularMarketPrice") or seri[-1][1]
+    gy = gece_yarisi()
+    sonra = [c for t, c in seri if t >= gy]
+    once = [c for t, c in seri if t < gy]
+    gece = sonra[0] if sonra else (once[-1] if once else None)
+    return float(fiyat), (float(gece) if gece else None)
 
 
 def binance_btc():
-    d = get_json("https://api.binance.com/api/v3/ticker/24hr?symbol=BTCUSDT")
-    kap = float(d.get("prevClosePrice") or 0)
-    return float(d["lastPrice"]), (kap if kap else None)
+    d = get_json("https://api.binance.com/api/v3/ticker/price?symbol=BTCUSDT")
+    return float(d["price"]), None
 
 
 def fmt(x):
@@ -49,6 +56,12 @@ def fmt(x):
 
 def yuzde(y):
     return ("+" if y >= 0 else "") + f"{y:.2f}".replace(".", ",") + "%"
+
+
+def gece_farki(v):
+    if not v.get("gece"):
+        return ""
+    return f" (00:00'dan beri {yuzde((v['fiyat'] - v['gece']) / v['gece'] * 100)})"
 
 
 def bark(baslik, govde):
@@ -77,18 +90,20 @@ def main():
 
     for ad, (sembol, esik, birim) in VARLIKLAR.items():
         try:
-            fiyat, kap = yahoo(sembol)
+            fiyat, gece = yahoo(sembol)
         except Exception as e:
             if ad != "Bitcoin":
                 print(ad, "alınamadı:", e); continue
             try:
-                fiyat, kap = binance_btc()
+                fiyat, gece = binance_btc()
             except Exception as e2:
                 print(ad, "alınamadı:", e2); continue
-        yeni[ad] = {"fiyat": fiyat, "kapanis": kap}
+        yeni[ad] = {"fiyat": fiyat, "gece": gece}
 
     if "Ons altın" in yeni and "Dolar/TL" in yeni:
-        yeni["Gram altın"] = {"fiyat": yeni["Ons altın"]["fiyat"] * yeni["Dolar/TL"]["fiyat"] / 31.1035, "kapanis": None}
+        o, d = yeni["Ons altın"], yeni["Dolar/TL"]
+        g = o["gece"] * d["gece"] / 31.1035 if o["gece"] and d["gece"] else None
+        yeni["Gram altın"] = {"fiyat": o["fiyat"] * d["fiyat"] / 31.1035, "gece": g}
 
     for ad, v in yeni.items():
         esik, birim = (GRAM_ESIK, "TL") if ad == "Gram altın" else VARLIKLAR[ad][1:]
@@ -98,9 +113,7 @@ def main():
         deg = (v["fiyat"] - onceki["fiyat"]) / onceki["fiyat"] * 100
         dk = (simdi - onceki["zaman"]) / 60
         if abs(deg) >= esik and simdi - sus.get(ad, 0) >= SUSTURMA_DK * 60:
-            s = f"{ad}: {fmt(v['fiyat'])} {birim}".strip() + f", {int(round(dk))} dk'da {yuzde(deg)}"
-            if v.get("kapanis"):
-                s += f" (gün {yuzde((v['fiyat'] - v['kapanis']) / v['kapanis'] * 100)})"
+            s = f"{ad}: {fmt(v['fiyat'])} {birim}".strip() + f", {int(round(dk))} dk'da {yuzde(deg)}" + gece_farki(v)
             satirlar.append(s)
             sus[ad] = simdi
 
@@ -114,7 +127,7 @@ def main():
         print("Eşik aşılmadı:", {k: round(v["fiyat"], 4) for k, v in yeni.items()})
 
     if os.environ.get("TEST_BILDIRIM") == "1":
-        bark("Piyasa botu test", "\n".join(f"{k}: {fmt(v['fiyat'])}" for k, v in yeni.items()) or "Fiyat alınamadı")
+        bark("Piyasa botu test", "\n".join(f"{k}: {fmt(v['fiyat'])}" + gece_farki(v) for k, v in yeni.items()) or "Fiyat alınamadı")
 
     os.makedirs(os.path.dirname(STATE_FILE), exist_ok=True)
     json.dump({"fiyatlar": son, "susturma": sus}, open(STATE_FILE, "w"))
