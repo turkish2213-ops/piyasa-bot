@@ -46,7 +46,13 @@ def yahoo(sembol):
 
 def binance_btc():
     d = get_json("https://api.binance.com/api/v3/ticker/price?symbol=BTCUSDT")
-    return float(d["price"]), None
+    gece = None
+    try:
+        k = get_json("https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval=5m&limit=1&startTime=" + str(gece_yarisi() * 1000))
+        gece = float(k[0][1])
+    except Exception:
+        pass
+    return float(d["price"]), gece
 
 
 def fmt(x):
@@ -58,10 +64,15 @@ def yuzde(y):
     return ("+" if y >= 0 else "") + f"{y:.2f}".replace(".", ",") + "%"
 
 
+def puan(x):
+    return ("+" if x >= 0 else "-") + fmt(abs(x))
+
+
 def gece_farki(v):
     if not v.get("gece"):
-        return ""
-    return f" (00:00'dan beri {yuzde((v['fiyat'] - v['gece']) / v['gece'] * 100)})"
+        return " (00:00 fiyatı alınamadı)"
+    fark = v["fiyat"] - v["gece"]
+    return f" | 00:00: {fmt(v['gece'])} | {puan(fark)} puan, {yuzde(fark / v['gece'] * 100)}"
 
 
 def bark(baslik, govde):
