@@ -70,9 +70,9 @@ def puan(x):
 
 def gece_farki(v):
     if not v.get("gece"):
-        return " (00:00 fiyatı alınamadı)"
+        return " (fark alınamadı)"
     fark = v["fiyat"] - v["gece"]
-    return f" | 00:00: {fmt(v['gece'])} | {puan(fark)} puan, {yuzde(fark / v['gece'] * 100)}"
+    return f" | {puan(fark)} puan, {yuzde(fark / v['gece'] * 100)}"
 
 
 def bark(baslik, govde):
